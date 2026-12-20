@@ -76,7 +76,7 @@ export const level3Castle: LevelDef = {
     { type: 'skeleton_warrior', x: 76, y: 12.5, patrolMinX: 74, patrolMaxX: 78.5 },
     { type: 'dark_witch', x: 80, y: 7.5 },
     // Boss Malvória awaits in the throne room!
-    { type: 'boss_witch', x: 117, y: 9.5 },
+    { type: 'boss_witch', x: 117, y: 10.6 },
   ],
   pickups: [
     { type: 'coin', x: 10, y: 9.8 },

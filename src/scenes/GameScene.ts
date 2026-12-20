@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { GAME_HEIGHT, GAME_WIDTH, PHYSICS, SCORES, TEXT_PT, TILE_SIZE } from '../config/constants';
 import { SoundManager } from '../audio/SoundManager';
 import { LEVELS } from '../levels';
-import { GameRunData, LevelDef } from '../types/game';
+import { buildLevelRunData, SaveManager } from '../storage/SaveManager';
+import { GameOverData, GameRunData, LevelCompleteData, LevelDef } from '../types/game';
 import { Player, PlayerInputState } from '../entities/Player';
 import { BaseEnemy } from '../entities/enemies/BaseEnemy';
 import { SkeletonWarrior } from '../entities/enemies/SkeletonWarrior';
@@ -34,6 +35,7 @@ interface CheckpointEntity {
 
 export class GameScene extends Phaser.Scene {
   private runData!: GameRunData;
+  private levelStartSnapshot!: GameRunData;
   private level!: LevelDef;
   private player!: Player;
   private hud!: HUD;
@@ -49,6 +51,7 @@ export class GameScene extends Phaser.Scene {
   private movingPlatforms: MovingPlatform[] = [];
   private fallingPlatforms: FallingPlatform[] = [];
   private magicTraps: MagicTrap[] = [];
+  private destructiblesGroup!: Phaser.Physics.Arcade.StaticGroup;
   private destructibles: DestructibleProp[] = [];
   private enemies: BaseEnemy[] = [];
   private projectiles: ProjectileEntity[] = [];
@@ -87,17 +90,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   public init(data: GameRunData): void {
+    const safeLevelIndex = Math.max(0, Math.min(LEVELS.length - 1, Math.floor(data?.levelIndex ?? 0)));
+    // Always begin every level with 100% health and clean state.
     this.runData = {
-      levelIndex: data?.levelIndex ?? 0,
-      score: data?.score ?? 0,
-      coins: data?.coins ?? 0,
+      levelIndex: safeLevelIndex,
+      score: Math.max(0, Math.floor(data?.score ?? 0)),
+      coins: Math.max(0, Math.floor(data?.coins ?? 0)),
       lives: data?.lives ?? PHYSICS.PLAYER_START_LIVES,
-      hp: data?.hp ?? PHYSICS.PLAYER_MAX_HP,
-      enemiesDefeated: data?.enemiesDefeated ?? 0,
-      elapsedSec: data?.elapsedSec ?? 0,
+      hp: PHYSICS.PLAYER_MAX_HP,
+      enemiesDefeated: Math.max(0, Math.floor(data?.enemiesDefeated ?? 0)),
+      elapsedSec: Math.max(0, data?.elapsedSec ?? 0),
       checkpoint: data?.checkpoint ?? null,
     };
-    this.level = LEVELS[Math.min(this.runData.levelIndex, LEVELS.length - 1)];
+    this.levelStartSnapshot = buildLevelRunData(safeLevelIndex, {
+      score: this.runData.score,
+      coins: this.runData.coins,
+      enemiesDefeated: this.runData.enemiesDefeated,
+      elapsedSec: this.runData.elapsedSec,
+    });
+    this.level = LEVELS[safeLevelIndex];
 
     // Reset per-scene arrays
     this.movingPlatforms = [];
@@ -148,6 +159,7 @@ export class GameScene extends Phaser.Scene {
     this.solids = this.physics.add.staticGroup();
     this.oneWayGroup = this.physics.add.staticGroup();
     this.spikesGroup = this.physics.add.staticGroup();
+    this.destructiblesGroup = this.physics.add.staticGroup();
 
     this.buildLevelGeometry();
     this.buildProps();
@@ -174,9 +186,7 @@ export class GameScene extends Phaser.Scene {
     this.fallingPlatforms.forEach((fp) => {
       this.physics.add.collider(this.player, fp.sprite, () => fp.trigger());
     });
-    this.destructibles.forEach((d) => {
-      this.physics.add.collider(this.player, d);
-    });
+    this.physics.add.collider(this.player, this.destructiblesGroup);
 
     // Camera
     this.cameras.main.setBounds(0, 0, worldW, worldH);
@@ -238,16 +248,36 @@ export class GameScene extends Phaser.Scene {
       this.dialogue.show(this.level.introText, this, 4200);
     }
 
+    // Persist current active level safely when unlocked
+    if (SaveManager.get().isLevelUnlocked(this.level.index)) {
+      SaveManager.get().setCurrentLevel(this.level.index);
+    }
+
+    // Immediate HUD sync so full 100% health bar renders on frame 0
+    this.hud.update({
+      hp: this.player.hp,
+      maxHp: this.player.maxHp,
+      lives: this.runData.lives,
+      coins: this.runData.coins,
+      score: this.runData.score,
+      levelIndex: this.level.index,
+      levelName: this.level.name,
+      muted: SoundManager.get().isMuted(),
+    });
+
     // Level banner toast
     this.hud.showToast(`${this.level.subtitle}: ${this.level.name}`, '#f4c95d');
   }
 
   public restartCurrentLevel(): void {
-    this.scene.restart({
-      ...this.runData,
-      hp: PHYSICS.PLAYER_MAX_HP,
-      checkpoint: null,
-    });
+    this.scene.restart(
+      buildLevelRunData(this.level.index, {
+        score: this.levelStartSnapshot.score,
+        coins: this.levelStartSnapshot.coins,
+        enemiesDefeated: this.levelStartSnapshot.enemiesDefeated,
+        elapsedSec: this.levelStartSnapshot.elapsedSec,
+      })
+    );
   }
 
   private pauseGame(): void {
@@ -415,6 +445,7 @@ export class GameScene extends Phaser.Scene {
     // Destructibles
     for (const d of this.level.destructibles) {
       const prop = new DestructibleProp(this, d.x * TILE_SIZE, d.y * TILE_SIZE, d.type, d.drop ?? 'coin');
+      this.destructiblesGroup.add(prop);
       this.destructibles.push(prop);
     }
 
@@ -563,6 +594,16 @@ export class GameScene extends Phaser.Scene {
     this.levelCompleting = true;
     this.controlsLocked = true;
     SoundManager.get().stopMusic();
+
+    // Persist final level completion and campaign victory
+    const levelScore = Math.max(0, this.runData.score - this.levelStartSnapshot.score);
+    SaveManager.get().recordLevelComplete(this.level.index, {
+      score: this.runData.score,
+      coins: this.runData.coins,
+      enemiesDefeated: this.runData.enemiesDefeated,
+      levelScore,
+    });
+
     this.hud.showToast('MALVÓRIA DERROTADA!', '#ffe07a');
 
     this.time.delayedCall(2100, () => {
@@ -590,12 +631,21 @@ export class GameScene extends Phaser.Scene {
     this.runData.lives -= 1;
     this.time.delayedCall(1250, () => {
       if (this.runData.lives <= 0) {
-        this.scene.start('GameOverScene', {
+        SaveManager.get().recordScore(this.runData.score);
+        const overData: GameOverData = {
           score: this.runData.score,
           coins: this.runData.coins,
           enemiesDefeated: this.runData.enemiesDefeated,
           levelIndex: this.level.index,
-        });
+          levelName: `${this.level.subtitle}: ${this.level.name}`,
+          levelStartSnapshot: {
+            ...this.levelStartSnapshot,
+            hp: PHYSICS.PLAYER_MAX_HP,
+            lives: PHYSICS.PLAYER_START_LIVES,
+            checkpoint: null,
+          },
+        };
+        this.scene.start('GameOverScene', overData);
       } else {
         this.runData.hp = PHYSICS.PLAYER_MAX_HP;
         this.player.resetAt(this.activeSpawnX, this.activeSpawnY, PHYSICS.PLAYER_MAX_HP);
@@ -612,7 +662,11 @@ export class GameScene extends Phaser.Scene {
 
     // Seal left arena entrance with gothic arcane barrier
     const gateX = (this.level.bossArenaMinX ?? 94) * TILE_SIZE - 16;
-    this.bossGate = this.physics.add.staticImage(gateX, 340, 'tile_castle_top').setDisplaySize(28, 300).setTint(0xc855ff).setDepth(5);
+    this.bossGate = this.physics.add
+      .staticImage(gateX, 224, 'tile_castle_top')
+      .setDisplaySize(28, 448)
+      .setTint(0xc855ff)
+      .setDepth(5);
     this.bossGate.refreshBody();
     this.physics.add.collider(this.player, this.bossGate);
 
@@ -629,7 +683,16 @@ export class GameScene extends Phaser.Scene {
     this.levelCompleting = true;
     this.controlsLocked = true;
     this.runData.score += SCORES.LEVEL_CLEAR;
-    this.runData.hp = Math.min(PHYSICS.PLAYER_MAX_HP, this.player.hp + 25);
+    this.runData.hp = PHYSICS.PLAYER_MAX_HP;
+
+    const levelScore = Math.max(0, this.runData.score - this.levelStartSnapshot.score);
+    SaveManager.get().recordLevelComplete(this.level.index, {
+      score: this.runData.score,
+      coins: this.runData.coins,
+      enemiesDefeated: this.runData.enemiesDefeated,
+      levelScore,
+    });
+
     SoundManager.get().playCheckpoint();
     this.hud.showToast('FASE CONCLUÍDA! +500 PTS', '#ffe07a');
 
@@ -644,11 +707,16 @@ export class GameScene extends Phaser.Scene {
           elapsedSec: this.runData.elapsedSec,
         });
       } else {
-        this.scene.start('GameScene', {
-          ...this.runData,
-          levelIndex: nextIndex,
-          checkpoint: null,
-        });
+        const completeData: LevelCompleteData = {
+          completedLevelIndex: this.level.index,
+          nextLevelIndex: nextIndex,
+          score: this.runData.score,
+          levelScore,
+          coins: this.runData.coins,
+          enemiesDefeated: this.runData.enemiesDefeated,
+          elapsedSec: this.runData.elapsedSec,
+        };
+        this.scene.start('LevelCompleteScene', completeData);
       }
     });
   }

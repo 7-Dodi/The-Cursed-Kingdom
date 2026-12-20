@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH, PHYSICS, TEXT_PT } from '../config/constants';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH, TEXT_PT } from '../config/constants';
 import { SoundManager } from '../audio/SoundManager';
-import { GameRunData } from '../types/game';
+import { buildLevelRunData, SaveManager } from '../storage/SaveManager';
 
 interface VictoryStats {
   score: number;
@@ -20,12 +20,7 @@ export class VictoryScene extends Phaser.Scene {
     SoundManager.get().stopMusic();
     SoundManager.get().playVictory();
 
-    try {
-      const prev = Number(localStorage.getItem('tck_highscore') ?? '0') || 0;
-      if (data.score > prev) localStorage.setItem('tck_highscore', String(data.score));
-    } catch {
-      // ignore
-    }
+    SaveManager.get().recordScore(data.score);
 
     this.add.image(0, 0, 'bg_forest_sky').setOrigin(0, 0);
     this.add.image(0, 0, 'bg_forest_far').setOrigin(0, 0);
@@ -47,11 +42,11 @@ export class VictoryScene extends Phaser.Scene {
       });
     }
 
-    const panel = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 660, 390, COLORS.PANEL_BG, 0.92);
+    const panel = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 660, 420, COLORS.PANEL_BG, 0.92);
     panel.setStrokeStyle(3, COLORS.GOLD, 1);
 
     this.add
-      .text(GAME_WIDTH / 2, 134, TEXT_PT.VICTORY, {
+      .text(GAME_WIDTH / 2, 118, TEXT_PT.VICTORY, {
         fontFamily: '"Cinzel", "Press Start 2P", serif',
         fontSize: '46px',
         color: COLORS.GOLD_HEX,
@@ -60,13 +55,13 @@ export class VictoryScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    const hero = this.add.sprite(GAME_WIDTH / 2 - 260, 150, 'warrior', 0).setScale(1.3);
+    const hero = this.add.sprite(GAME_WIDTH / 2 - 260, 134, 'warrior', 0).setScale(1.3);
     hero.play('warrior_idle');
-    const heroR = this.add.sprite(GAME_WIDTH / 2 + 260, 150, 'warrior', 0).setScale(1.3).setFlipX(true);
+    const heroR = this.add.sprite(GAME_WIDTH / 2 + 260, 134, 'warrior', 0).setScale(1.3).setFlipX(true);
     heroR.play('warrior_idle');
 
     this.add
-      .text(GAME_WIDTH / 2, 198, TEXT_PT.VICTORY_MSG, {
+      .text(GAME_WIDTH / 2, 180, TEXT_PT.VICTORY_MSG, {
         fontFamily: '"Press Start 2P", monospace',
         fontSize: '9px',
         color: '#a8ffd0',
@@ -83,7 +78,7 @@ export class VictoryScene extends Phaser.Scene {
     this.add
       .text(
         GAME_WIDTH / 2,
-        268,
+        244,
         `PONTUAÇÃO FINAL: ${data.score}\n\nMOEDAS: ${data.coins}   DERROTADOS: ${data.enemiesDefeated}\nTEMPO: ${timeStr}`,
         {
           fontFamily: '"Press Start 2P", monospace',
@@ -95,22 +90,26 @@ export class VictoryScene extends Phaser.Scene {
       )
       .setOrigin(0.5);
 
-    this.makeBtn(GAME_WIDTH / 2, 352, TEXT_PT.PLAY_AGAIN, 0x2a543c, COLORS.GOLD, () => {
+    this.add
+      .text(GAME_WIDTH / 2, 294, '✓ Campanha salva como concluída! Todas as fases desbloqueadas.', {
+        fontFamily: '"Press Start 2P", monospace',
+        fontSize: '7px',
+        color: '#b8e0cc',
+      })
+      .setOrigin(0.5);
+
+    this.makeBtn(GAME_WIDTH / 2, 336, TEXT_PT.PLAY_AGAIN, 0x2a543c, COLORS.GOLD, () => {
       SoundManager.get().playClick();
-      const startData: GameRunData = {
-        levelIndex: 0,
-        score: 0,
-        coins: 0,
-        lives: PHYSICS.PLAYER_START_LIVES,
-        hp: PHYSICS.PLAYER_MAX_HP,
-        enemiesDefeated: 0,
-        elapsedSec: 0,
-        checkpoint: null,
-      };
-      this.scene.start('GameScene', startData);
+      // Preserves unlocked levels so player can replay freely from Level 1 with full HP
+      this.scene.start('GameScene', buildLevelRunData(0));
     });
 
-    this.makeBtn(GAME_WIDTH / 2, 408, TEXT_PT.MENU, 0x241738, 0x8e72b8, () => {
+    this.makeBtn(GAME_WIDTH / 2, 386, TEXT_PT.LEVEL_SELECT, 0x2e1c4a, 0x8e72b8, () => {
+      SoundManager.get().playClick();
+      this.scene.start('MenuScene', { openLevelSelect: true });
+    });
+
+    this.makeBtn(GAME_WIDTH / 2, 436, TEXT_PT.MENU, 0x241738, 0x6b5691, () => {
       SoundManager.get().playClick();
       this.scene.start('MenuScene');
     });
@@ -125,12 +124,12 @@ export class VictoryScene extends Phaser.Scene {
     onClick: () => void
   ): void {
     const c = this.add.container(x, y);
-    const bg = this.add.rectangle(0, 0, 300, 44, bgColor, 0.96);
+    const bg = this.add.rectangle(0, 0, 310, 40, bgColor, 0.96);
     bg.setStrokeStyle(2, borderColor, 0.95);
     const txt = this.add
       .text(0, 0, label, {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '11px',
+        fontSize: '10px',
         color: COLORS.CREAM_HEX,
       })
       .setOrigin(0.5);
