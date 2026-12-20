@@ -120,6 +120,25 @@ export interface GameRunData {
   checkpoint?: { x: number; y: number; levelIndex: number } | null;
 }
 
+export interface LevelCompleteData {
+  completedLevelIndex: number;
+  nextLevelIndex: number;
+  score: number;
+  levelScore: number;
+  coins: number;
+  enemiesDefeated: number;
+  elapsedSec: number;
+}
+
+export interface GameOverData {
+  score: number;
+  coins: number;
+  enemiesDefeated: number;
+  levelIndex: number;
+  levelName: string;
+  levelStartSnapshot: GameRunData;
+}
+
 export interface HudSnapshot {
   hp: number;
   maxHp: number;

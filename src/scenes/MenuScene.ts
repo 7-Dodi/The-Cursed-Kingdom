@@ -1,17 +1,26 @@
 import Phaser from 'phaser';
-import { COLORS, GAME_HEIGHT, GAME_WIDTH, PHYSICS, TEXT_PT } from '../config/constants';
+import { COLORS, GAME_HEIGHT, GAME_WIDTH, TEXT_PT } from '../config/constants';
 import { SoundManager } from '../audio/SoundManager';
-import { GameRunData } from '../types/game';
+import { LEVELS } from '../levels';
+import { buildLevelRunData, SaveManager } from '../storage/SaveManager';
+
+interface MenuInitData {
+  openLevelSelect?: boolean;
+}
 
 export class MenuScene extends Phaser.Scene {
-  private skyLayer!: Phaser.GameObjects.TileSprite;
   private farLayer!: Phaser.GameObjects.TileSprite;
   private midLayer!: Phaser.GameObjects.TileSprite;
   private modal?: Phaser.GameObjects.Container;
   private muteBtn!: Phaser.GameObjects.Text;
+  private openLevelSelectOnCreate = false;
 
   constructor() {
     super('MenuScene');
+  }
+
+  public init(data?: MenuInitData): void {
+    this.openLevelSelectOnCreate = data?.openLevelSelect === true;
   }
 
   public create(): void {
@@ -22,8 +31,11 @@ export class MenuScene extends Phaser.Scene {
     this.input.once('pointerdown', () => SoundManager.get().unlock());
     this.input.keyboard?.once('keydown', () => SoundManager.get().unlock());
 
+    const save = SaveManager.get().load();
+    const hasSave = SaveManager.get().hasSave();
+
     // Parallax atmospheric backdrop
-    this.skyLayer = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg_forest_sky').setOrigin(0, 0);
+    this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg_forest_sky').setOrigin(0, 0);
     this.farLayer = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg_forest_far').setOrigin(0, 0);
     this.midLayer = this.add.tileSprite(0, 0, GAME_WIDTH, GAME_HEIGHT, 'bg_forest_mid').setOrigin(0, 0);
 
@@ -78,18 +90,8 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // Main Title
-    const titleShadow = this.add
-      .text(GAME_WIDTH / 2, 118, TEXT_PT.TITLE, {
-        fontFamily: '"Cinzel", "Press Start 2P", serif',
-        fontSize: '46px',
-        fontStyle: 'bold',
-        color: '#240c1f',
-      })
-      .setOrigin(0.5);
-    void titleShadow;
-
     const title = this.add
-      .text(GAME_WIDTH / 2, 112, TEXT_PT.TITLE, {
+      .text(GAME_WIDTH / 2, 92, TEXT_PT.TITLE, {
         fontFamily: '"Cinzel", "Press Start 2P", serif',
         fontSize: '44px',
         fontStyle: 'bold',
@@ -109,7 +111,7 @@ export class MenuScene extends Phaser.Scene {
     });
 
     this.add
-      .text(GAME_WIDTH / 2, 160, `— ${TEXT_PT.SUBTITLE} —`, {
+      .text(GAME_WIDTH / 2, 138, `— ${TEXT_PT.SUBTITLE} —`, {
         fontFamily: '"Press Start 2P", monospace',
         fontSize: '12px',
         color: '#d9c8f0',
@@ -118,30 +120,56 @@ export class MenuScene extends Phaser.Scene {
       })
       .setOrigin(0.5);
 
-    // Menu Buttons
-    this.createButton(GAME_WIDTH / 2, 245, TEXT_PT.PLAY, 0x3b1f54, COLORS.GOLD, () => {
+    // Menu Buttons (5 options: Novo Jogo, Continuar, Selecionar Fase, Instruções, Créditos)
+    const resumeLevel = LEVELS[Math.min(save.lastLevelIndex, LEVELS.length - 1)];
+
+    this.createButton(GAME_WIDTH / 2, 200, TEXT_PT.NEW_GAME, 0x3b1f54, COLORS.GOLD, () => {
       SoundManager.get().unlock();
       SoundManager.get().playClick();
-      const startData: GameRunData = {
-        levelIndex: 0,
-        score: 0,
-        coins: 0,
-        lives: PHYSICS.PLAYER_START_LIVES,
-        hp: PHYSICS.PLAYER_MAX_HP,
-        enemiesDefeated: 0,
-        elapsedSec: 0,
-        checkpoint: null,
-      };
-      this.scene.start('GameScene', startData);
+      SaveManager.get().startNewCampaign();
+      this.scene.start('GameScene', buildLevelRunData(0));
     });
 
-    this.createButton(GAME_WIDTH / 2, 312, TEXT_PT.INSTRUCTIONS, 0x241738, 0x8e72b8, () => {
+    this.createButton(
+      GAME_WIDTH / 2,
+      254,
+      TEXT_PT.CONTINUE,
+      hasSave ? 0x1e4736 : 0x1b1724,
+      hasSave ? COLORS.EMERALD : 0x453e52,
+      () => {
+        if (!hasSave) return;
+        SoundManager.get().unlock();
+        SoundManager.get().playClick();
+        const latest = SaveManager.get().load();
+        const targetIndex = Math.min(latest.lastLevelIndex, latest.highestUnlockedLevel, LEVELS.length - 1);
+        this.scene.start(
+          'GameScene',
+          buildLevelRunData(targetIndex, {
+            score: latest.lastScore,
+            coins: latest.totalCoins,
+            enemiesDefeated: latest.totalEnemiesDefeated,
+          })
+        );
+      },
+      {
+        enabled: hasSave,
+        subtitle: hasSave ? `${resumeLevel.subtitle}: ${resumeLevel.name}` : TEXT_PT.NO_SAVE,
+      }
+    );
+
+    this.createButton(GAME_WIDTH / 2, 314, TEXT_PT.LEVEL_SELECT, 0x2a1c42, COLORS.GOLD, () => {
+      SoundManager.get().unlock();
+      SoundManager.get().playClick();
+      this.showLevelSelect();
+    });
+
+    this.createButton(GAME_WIDTH / 2, 368, TEXT_PT.INSTRUCTIONS, 0x241738, 0x8e72b8, () => {
       SoundManager.get().unlock();
       SoundManager.get().playClick();
       this.showInstructions();
     });
 
-    this.createButton(GAME_WIDTH / 2, 378, 'CRÉDITOS', 0x241738, 0x8e72b8, () => {
+    this.createButton(GAME_WIDTH / 2, 422, TEXT_PT.CREDITS, 0x241738, 0x8e72b8, () => {
       SoundManager.get().unlock();
       SoundManager.get().playClick();
       this.showCredits();
@@ -165,16 +193,10 @@ export class MenuScene extends Phaser.Scene {
         this.muteBtn.setColor(muted ? '#ff9494' : '#7dffb3');
       });
 
-    // High score display
-    let highScore = 0;
-    try {
-      highScore = Number(localStorage.getItem('tck_highscore') ?? '0') || 0;
-    } catch {
-      highScore = 0;
-    }
-    if (highScore > 0) {
+    // High score display (top-left)
+    if (save.highScore > 0) {
       this.add
-        .text(22, 22, `RECORDE: ${highScore}`, {
+        .text(22, 22, `RECORDE: ${save.highScore}`, {
           fontFamily: '"Press Start 2P", monospace',
           fontSize: '9px',
           color: '#ffe07a',
@@ -184,13 +206,31 @@ export class MenuScene extends Phaser.Scene {
         .setOrigin(0, 0);
     }
 
+    // Campaign completed badge
+    if (save.campaignCompleted) {
+      this.add
+        .text(22, 52, '★ CAMPANHA CONCLUÍDA', {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '7px',
+          color: '#7dffb3',
+          backgroundColor: '#162922',
+          padding: { x: 8, y: 5 },
+        })
+        .setOrigin(0, 0);
+    }
+
     this.add
-      .text(GAME_WIDTH / 2, GAME_HEIGHT - 16, '3 FASES • CHEFE FINAL • PIXEL ART 16-BIT', {
+      .text(GAME_WIDTH / 2, GAME_HEIGHT - 16, '3 FASES • CHEFE FINAL • PROGRESSO SALVO', {
         fontFamily: '"Press Start 2P", monospace',
         fontSize: '8px',
         color: 'rgba(245, 236, 215, 0.72)',
       })
       .setOrigin(0.5);
+
+    if (this.openLevelSelectOnCreate) {
+      this.openLevelSelectOnCreate = false;
+      this.showLevelSelect();
+    }
   }
 
   public update(_time: number, delta: number): void {
@@ -204,32 +244,167 @@ export class MenuScene extends Phaser.Scene {
     label: string,
     bgColor: number,
     borderColor: number,
-    onClick: () => void
+    onClick: () => void,
+    options?: { width?: number; height?: number; enabled?: boolean; subtitle?: string; fontSize?: string }
   ): Phaser.GameObjects.Container {
+    const enabled = options?.enabled ?? true;
+    const width = options?.width ?? 300;
+    const height = options?.height ?? (options?.subtitle ? 48 : 42);
     const c = this.add.container(x, y);
-    const bg = this.add.rectangle(0, 0, 270, 48, bgColor, 0.94);
-    bg.setStrokeStyle(3, borderColor, 0.95);
+
+    const bg = this.add.rectangle(0, 0, width, height, bgColor, enabled ? 0.94 : 0.62);
+    bg.setStrokeStyle(3, borderColor, enabled ? 0.95 : 0.45);
+
     const txt = this.add
-      .text(0, 0, label, {
+      .text(0, options?.subtitle ? -6 : 0, label, {
         fontFamily: '"Press Start 2P", monospace',
-        fontSize: '13px',
-        color: COLORS.CREAM_HEX,
+        fontSize: options?.fontSize ?? '11px',
+        color: enabled ? COLORS.CREAM_HEX : '#7c738a',
       })
       .setOrigin(0.5);
+
     c.add([bg, txt]);
-    bg.setInteractive({ useHandCursor: true })
-      .on('pointerover', () => {
-        c.setScale(1.04);
-        bg.setStrokeStyle(3, 0xffe48f, 1);
-        txt.setColor('#ffe48f');
-      })
-      .on('pointerout', () => {
-        c.setScale(1);
-        bg.setStrokeStyle(3, borderColor, 0.95);
-        txt.setColor(COLORS.CREAM_HEX);
-      })
-      .on('pointerdown', onClick);
+
+    if (options?.subtitle) {
+      const sub = this.add
+        .text(0, 12, options.subtitle, {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '6.5px',
+          color: enabled ? '#9cf5c8' : '#655e70',
+        })
+        .setOrigin(0.5);
+      c.add(sub);
+    }
+
+    if (enabled) {
+      bg.setInteractive({ useHandCursor: true })
+        .on('pointerover', () => {
+          c.setScale(1.04);
+          bg.setStrokeStyle(3, 0xffe48f, 1);
+          txt.setColor('#ffe48f');
+        })
+        .on('pointerout', () => {
+          c.setScale(1);
+          bg.setStrokeStyle(3, borderColor, 0.95);
+          txt.setColor(COLORS.CREAM_HEX);
+        })
+        .on('pointerdown', onClick);
+    }
+
     return c;
+  }
+
+  private showLevelSelect(): void {
+    this.closeModal();
+    const save = SaveManager.get().load();
+    const m = this.add.container(0, 0).setDepth(60);
+
+    const dim = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x05030a, 0.8);
+    dim.setInteractive();
+    const panel = this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, 740, 410, COLORS.PANEL_BG, 0.97);
+    panel.setStrokeStyle(3, COLORS.GOLD, 0.95);
+
+    const header = this.add
+      .text(GAME_WIDTH / 2, 108, TEXT_PT.LEVEL_SELECT, {
+        fontFamily: '"Press Start 2P", monospace',
+        fontSize: '18px',
+        color: COLORS.GOLD_HEX,
+      })
+      .setOrigin(0.5);
+
+    const subHeader = this.add
+      .text(GAME_WIDTH / 2, 138, 'Escolha uma fase desbloqueada para iniciar com 100% de vida', {
+        fontFamily: '"Press Start 2P", monospace',
+        fontSize: '7.5px',
+        color: '#cbbde0',
+      })
+      .setOrigin(0.5);
+
+    m.add([dim, panel, header, subHeader]);
+
+    LEVELS.forEach((lvl, idx) => {
+      const status = SaveManager.get().getLevelStatus(idx);
+      const unlocked = status !== 'locked';
+      const cardY = 200 + idx * 72;
+
+      const cardBgColor =
+        status === 'completed' ? 0x1a382c : status === 'unlocked' ? 0x2a1c44 : 0x181421;
+      const cardBorder =
+        status === 'completed' ? COLORS.EMERALD : status === 'unlocked' ? COLORS.GOLD : 0x453d54;
+
+      const card = this.add.container(GAME_WIDTH / 2, cardY);
+      const bg = this.add.rectangle(0, 0, 620, 58, cardBgColor, unlocked ? 0.96 : 0.65);
+      bg.setStrokeStyle(2, cardBorder, unlocked ? 0.95 : 0.45);
+
+      const titleTxt = this.add
+        .text(-286, -10, `${lvl.subtitle.toUpperCase()} — ${lvl.name}`, {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '10px',
+          color: unlocked ? COLORS.CREAM_HEX : '#6e657d',
+        })
+        .setOrigin(0, 0.5);
+
+      const best = save.bestScoresByLevel[idx];
+      const infoLine =
+        status === 'completed'
+          ? `Melhor pontuação: ${best ?? 0} pts`
+          : status === 'unlocked'
+          ? 'Pronta para jogar'
+          : 'Conclua a fase anterior para desbloquear';
+      const infoTxt = this.add
+        .text(-286, 12, infoLine, {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '7px',
+          color: status === 'completed' ? '#8ef5c0' : unlocked ? '#d8c9f0' : '#585066',
+        })
+        .setOrigin(0, 0.5);
+
+      const badgeLabel =
+        status === 'completed'
+          ? `★ ${TEXT_PT.LEVEL_STATUS_COMPLETED}`
+          : status === 'unlocked'
+          ? TEXT_PT.LEVEL_STATUS_UNLOCKED
+          : `🔒 ${TEXT_PT.LEVEL_STATUS_LOCKED}`;
+      const badgeColor =
+        status === 'completed' ? '#7dffb3' : status === 'unlocked' ? '#ffe07a' : '#857b96';
+      const badge = this.add
+        .text(286, 0, badgeLabel, {
+          fontFamily: '"Press Start 2P", monospace',
+          fontSize: '8px',
+          color: badgeColor,
+        })
+        .setOrigin(1, 0.5);
+
+      card.add([bg, titleTxt, infoTxt, badge]);
+
+      if (unlocked) {
+        bg.setInteractive({ useHandCursor: true })
+          .on('pointerover', () => {
+            card.setScale(1.02);
+            bg.setStrokeStyle(3, 0xffe48f, 1);
+          })
+          .on('pointerout', () => {
+            card.setScale(1);
+            bg.setStrokeStyle(2, cardBorder, 0.95);
+          })
+          .on('pointerdown', () => {
+            SoundManager.get().unlock();
+            SoundManager.get().playClick();
+            SaveManager.get().setCurrentLevel(idx);
+            this.scene.start('GameScene', buildLevelRunData(idx));
+          });
+      }
+
+      m.add(card);
+    });
+
+    const back = this.createButton(GAME_WIDTH / 2, 424, TEXT_PT.BACK, 0x3b1f54, COLORS.GOLD, () => {
+      SoundManager.get().playClick();
+      this.closeModal();
+    });
+    m.add(back);
+
+    this.modal = m;
   }
 
   private showInstructions(): void {
@@ -264,7 +439,7 @@ export class MenuScene extends Phaser.Scene {
       'DICAS:',
       '• Quebre caixas e barris para achar moedas e poções.',
       '• Acenda os braseiros para salvar seu checkpoint.',
-      '• No celular, os botões de toque aparecem na tela.',
+      '• Ao concluir uma fase, seu progresso é salvo automaticamente.',
     ].join('\n');
 
     const body = this.add
