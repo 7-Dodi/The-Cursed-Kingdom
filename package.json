@@ -1,0 +1,19 @@
+{
+  "name": "the-cursed-kingdom",
+  "private": true,
+  "version": "1.0.0",
+  "description": "The Cursed Kingdom — Jogo de plataforma 2D de fantasia medieval em pixel art",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "^3.88.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  }
+}

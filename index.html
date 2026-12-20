@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="description" content="The Cursed Kingdom — Jogo de plataforma 2D medieval de fantasia em pixel art feito com Phaser 3." />
+    <title>The Cursed Kingdom</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-wrapper">
+        <div id="game-container"></div>
+        <div id="touch-controls" class="touch-controls hidden" aria-label="Controles de toque">
+          <div class="touch-group touch-left">
+            <button id="btn-left" class="touch-btn touch-dir" type="button" aria-label="Mover para a esquerda">&#9664;</button>
+            <button id="btn-right" class="touch-btn touch-dir" type="button" aria-label="Mover para a direita">&#9654;</button>
+          </div>
+          <div class="touch-group touch-right">
+            <button id="btn-run" class="touch-btn touch-small" type="button" aria-label="Correr">CORRER</button>
+            <button id="btn-attack" class="touch-btn touch-action touch-attack" type="button" aria-label="Atacar com espada">&#9876;</button>
+            <button id="btn-jump" class="touch-btn touch-action touch-jump" type="button" aria-label="Pular">&#9650;</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
